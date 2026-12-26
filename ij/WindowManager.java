@@ -28,7 +28,7 @@ public class WindowManager {
 	}
 
 	/** Makes the image contained in the specified window the active image. */
-	public static void setCurrentWindow(ImageWindow win) {
+	public static void setCurrentWindow(final ImageWindow win) {
 		if (win==null || win.isClosed() || win.getImagePlus()==null) // deadlock-"wait to lock"
 			return;
 		//IJ.log("setCurrentWindow: "+win.getImagePlus().getTitle()+" ("+(currentWindow!=null?currentWindow.getImagePlus().getTitle():"null") + ")");
@@ -36,22 +36,48 @@ public class WindowManager {
 		tempImageTable.remove(Thread.currentThread());
 		if (win==currentWindow || imageList.size()==0)
 			return;
-		if (currentWindow!=null) {
-			// free up pixel buffers used by current window
-			ImagePlus imp = currentWindow.getImagePlus();
-			if (imp!=null ) {
-				if (!Prefs.keepUndoBuffers)
-					imp.trimProcessor();
-				imp.saveRoi();
+		ImagePlus previous = currentWindow!=null?currentWindow.getImagePlus():null;
+		applyActivation(previous, win.getImagePlus(), Prefs.keepUndoBuffers, defaultEffects, new Runnable() {
+			public void run() {
+				currentWindow = win;
+				activations.remove(win);
+				activations.add(win);
 			}
+		});
+	}
+
+	/** Effects of activating a window on other subsystems. */
+	interface ActivationEffects {
+		void resetUndo();
+		void updateMenus();
+		boolean isRecording();
+		boolean isMacro();
+		void recordSelection(String title);
+	}
+
+	private static final ActivationEffects defaultEffects = new ActivationEffects() {
+		public void resetUndo() {Undo.reset();}
+		public void updateMenus() {Menus.updateMenus();}
+		public boolean isRecording() {return IJ.recording();}
+		public boolean isMacro() {return IJ.isMacro();}
+		public void recordSelection(String title) {Recorder.record("selectImage", title);}
+	};
+
+	/** Applies the effects of switching from 'previous' (may be null) to 'next'.
+		'bookkeeping' updates the window lists and must run before the menus are updated. */
+	static void applyActivation(ImagePlus previous, ImagePlus next, boolean keepUndoBuffers,
+			ActivationEffects effects, Runnable bookkeeping) {
+		if (previous!=null) {
+			// free up pixel buffers used by current window
+			if (!keepUndoBuffers)
+				previous.trimProcessor();
+			previous.saveRoi();
 		}
-		Undo.reset();
-		currentWindow = win;
-		activations.remove(win);
-		activations.add(win);
-		Menus.updateMenus();
-		if (IJ.recording() && !IJ.isMacro())
-			Recorder.record("selectImage", win.getImagePlus().getTitle());
+		effects.resetUndo();
+		bookkeeping.run();
+		effects.updateMenus();
+		if (effects.isRecording() && !effects.isMacro())
+			effects.recordSelection(next.getTitle());
 	}
 	
 	/** Returns the active ImageWindow. */
