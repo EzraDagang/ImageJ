@@ -232,67 +232,13 @@ public class Convolver implements ExtendedPlugInFilter, DialogListener, ActionLi
 		if (!(ip instanceof FloatProcessor))
 			throw new IllegalArgumentException("FloatProcessor required");
 		if (canceled) return false;
-		int width = ip.getWidth();
-		int height = ip.getHeight();
-		Rectangle r = ip.getRoi();
-		int x1 = r.x;
-		int y1 = r.y;
-		int x2 = x1 + r.width;
-		int y2 = y1 + r.height;
-		int uc = kw/2;
-		int vc = kh/2;
-		float[] pixels = (float[])ip.getPixels();
-		float[] pixels2 = (float[])ip.getSnapshotPixels();
-		if (pixels2==null)
-			pixels2 = (float[])ip.getPixelsCopy();
 		double scale = normalize?getScale(kernel):1.0;
-        Thread thread = Thread.currentThread();
-        boolean isMainThread = thread==mainThread || thread.getName().indexOf("Preview")!=-1;
-        if (isMainThread) pass++;
-		double sum;
-		int offset, i;
-		boolean edgePixel;
-		int xedge = width-uc;
-		int yedge = height-vc;
-		long lastTime = System.currentTimeMillis();
-		for (int y=y1; y<y2; y++) {
-			long time = System.currentTimeMillis();
-			if (time-lastTime>100) {
-				lastTime = time;
-				if (thread.isInterrupted()) return false;
-				if (isMainThread) {
-					if (IJ.escapePressed()) {
-						canceled = true;
-						ip.reset();
-						ImageProcessor originalIp = imp.getProcessor();
-						if (originalIp.getNChannels() > 1)
-							originalIp.reset();
-						return false;
-					}
-					showProgress((y-y1)/(double)(y2-y1));
-				}
-			}
-			for (int x=x1; x<x2; x++) {
-				if (canceled) return false;
-				sum = 0.0;
-				i = 0;
-				edgePixel = y<vc || y>=yedge || x<uc || x>=xedge;
-				for (int v=-vc; v <= vc; v++) {
-					offset = x+(y+v)*width;
-					for(int u = -uc; u <= uc; u++) {
-						if (edgePixel) {
- 							if (i>=kernel.length) // work around for JIT compiler bug on Linux
- 								IJ.log("kernel index error: "+i);
-							sum += getPixel(x+u, y+v, pixels2, width, height)*kernel[i++];
-						} else
-							sum += pixels2[offset+u]*kernel[i++];
-					}
-		    	}
-				pixels[x+y*width] = (float)(sum*scale);
-			}
-    	}
-   		return true;
-   	 }
+		Thread thread = Thread.currentThread();
+		boolean isMainThread = thread==mainThread || thread.getName().indexOf("Preview")!=-1;
+		if (isMainThread) pass++;
+		PluginMonitor monitor = new PluginMonitor((FloatProcessor)ip, thread, isMainThread);
+		return ConvolutionCalculator.convolve2D((FloatProcessor)ip, kernel, kw, kh, scale, monitor, monitor);
+	}
 
 	/** Convolves the image <code>ip</code> with a kernel of width
 		<code>kw</code> and height <code>kh</code>. */
@@ -303,71 +249,50 @@ public class Convolver implements ExtendedPlugInFilter, DialogListener, ActionLi
 	/** Convolves the image <code>ip</code> with a kernel of width
 		<code>kw</code> and height <code>kh</code>. */
 	public void convolveFloat1D(FloatProcessor ip, float[] kernel, int kw, int kh, double scale) {
-		int width = ip.getWidth();
-		int height = ip.getHeight();
-		Rectangle r = ip.getRoi();
-		int x1 = r.x;
-		int y1 = r.y;
-		int x2 = x1 + r.width;
-		int y2 = y1 + r.height;
-		int uc = kw/2;
-		int vc = kh/2;
-		float[] pixels = (float[])ip.getPixels();
-		float[] pixels2 = (float[])ip.getSnapshotPixels();
-		if (pixels2==null)
-			pixels2 = (float[])ip.getPixelsCopy();
-		boolean vertical = kw==1;
-
-		double sum;
-		int offset, i;
-		boolean edgePixel;
-		int xedge = width-uc;
-		int yedge = height-vc;
-		for(int y=y1; y<y2; y++) {
-			for(int x=x1; x<x2; x++) {
-				sum = 0.0;
-				i = 0;
-				if (vertical) {
-					edgePixel = y<vc || y>=yedge;
-					offset = x+(y-vc)*width;
-					for(int v=-vc; v<=vc; v++) {
-						if (edgePixel)
-							sum += getPixel(x+uc, y+v, pixels2, width, height)*kernel[i++];
-						else
-							sum += pixels2[offset+uc]*kernel[i++];
-						offset += width;
-					}
-				} else {
-					edgePixel = x<uc || x>=xedge;
-					offset = x+(y-vc)*width;
-					for(int u = -uc; u<=uc; u++) {
-						if (edgePixel)
-							sum += getPixel(x+u, y+vc, pixels2, width, height)*kernel[i++];
-						else
-							sum += pixels2[offset+u]*kernel[i++];
-					}
-				}
-				pixels[x+y*width] = (float)(sum*scale);
-			}
-    	}
-    }
-
-	public static double getScale(float[] kernel) {
-		double scale = 1.0;
-		double sum = 0.0;
-		for (int i=0; i<kernel.length; i++)
-			sum += kernel[i];
-		if (sum!=0.0)
-			scale = 1.0/sum;
-		return scale;
+		ConvolutionCalculator.convolve1D(ip, kernel, kw, kh, scale, null, null);
 	}
 
-	private float getPixel(int x, int y, float[] pixels, int width, int height) {
-		if (x<=0) x = 0;
-		if (x>=width) x = width-1;
-		if (y<=0) y = 0;
-		if (y>=height) y = height-1;
-		return pixels[x+y*width];
+	public static double getScale(float[] kernel) {
+		return ConvolutionCalculator.getScale(kernel);
+	}
+
+	/** Connects a two-dimensional calculation to the plugin: every 100 ms it
+		checks for interruption and the Esc key and shows progress. */
+	private class PluginMonitor implements ConvolutionCalculator.Cancellation, ConvolutionCalculator.Progress {
+		private final FloatProcessor ip;
+		private final Thread thread;
+		private final boolean isMainThread;
+		private boolean interrupted;
+		private long lastTime = System.currentTimeMillis();
+
+		PluginMonitor(FloatProcessor ip, Thread thread, boolean isMainThread) {
+			this.ip = ip;
+			this.thread = thread;
+			this.isMainThread = isMainThread;
+		}
+
+		public boolean isCancelled() {
+			return canceled || interrupted;
+		}
+
+		public void update(double fraction) {
+			long time = System.currentTimeMillis();
+			if (time-lastTime<=100)
+				return;
+			lastTime = time;
+			if (thread.isInterrupted()) {
+				interrupted = true;
+			} else if (isMainThread) {
+				if (IJ.escapePressed()) {
+					canceled = true;
+					ip.reset();
+					ImageProcessor originalIp = imp.getProcessor();
+					if (originalIp.getNChannels() > 1)
+						originalIp.reset();
+				} else
+					showProgress(fraction);
+			}
+		}
 	}
 
 	void save() {
