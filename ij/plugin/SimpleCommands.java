@@ -12,7 +12,7 @@ import java.io.File;
 
 /** This plugin implements the Plugins/Utilities/Unlock, Image/Rename
 	and Plugins/Utilities/Search commands. */
-public class SimpleCommands implements PlugIn {
+public class SimpleCommands implements PlugIn, AllowedWithLockedImage {
 	static String searchArg;
     private static String[] choices = {"Locked Image", "Clipboard", "Undo Buffer"};
     private static int choiceIndex = 0;

@@ -13,7 +13,7 @@ import ij.plugin.frame.*;
 	in ".zip" and DICOM file names must end in ".dcm". 
 	Opens a Web page in the default browser if the URL ends with "/".
 */
-public class URLOpener implements PlugIn {
+public class URLOpener implements PlugIn, AllowedWithLockedImage {
 
 	private static String url = IJ.URL2+"/images/clown.gif";
 
