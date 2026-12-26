@@ -1,10 +1,11 @@
 package ij.measure;
 import ij.*;
-import ij.plugin.filter.Analyzer;
 import ij.plugin.frame.Editor;
 import ij.text.*;
 import ij.process.*;
+import ij.gui.PointRoi;
 import ij.gui.Roi;
+import ij.gui.RotatedRectRoi;
 import ij.util.Tools;
 import ij.io.*;
 import ij.macro.*;
@@ -43,6 +44,17 @@ public class ResultsTable implements Cloneable {
 		"X","Y","XM","YM","Perim.","BX","BY","Width","Height","Major","Minor","Angle",
 		"Circ.", "Feret", "IntDen", "Median","Skew","Kurt", "%Area", "RawIntDen", "Ch", "Slice", "Frame", 
 		 "FeretX", "FeretY", "FeretAngle", "MinFeret", "AR", "Round", "Solidity", "MinThr", "MaxThr"};
+
+	/** Optional listener notified when the shared system ResultsTable is replaced. */
+	public interface SystemTableListener {
+		void onSystemTableChanged(ResultsTable rt);
+	}
+
+	private static final String PRECISION_KEY = "precision";
+	private static int defaultPrecision = clampPrecision(Prefs.getInt(PRECISION_KEY, 3));
+	private static ResultsTable systemRT;
+	private static boolean unsavedMeasurements;
+	private static SystemTableListener systemTableListener;
 
 	private int maxRows = 100; // will be increased as needed
 	private int maxColumns = MAX_COLUMNS; // will be increased as needed
@@ -86,17 +98,77 @@ public class ResultsTable implements Cloneable {
 	} 
 	
 	private void init() {
-		int p = Analyzer.getPrecision();
+		int p = defaultPrecision;
 		if (p>precision)
 			precision = (short)p;
 		for (int i=0; i<decimalPlaces.length; i++)
 			decimalPlaces[i] = AUTO_FORMAT;
 	}
 
+	private static int clampPrecision(int decimalPlaces) {
+		if (decimalPlaces<0)
+			return 0;
+		if (decimalPlaces>9)
+			return 9;
+		return decimalPlaces;
+	}
+
+	/** Returns the default number of decimal places for new ResultsTables. */
+	public static int getDefaultPrecision() {
+		return defaultPrecision;
+	}
+
+	/** Sets the default number of decimal places (0-9) for new ResultsTables. */
+	public static void setDefaultPrecision(int decimalPlaces) {
+		defaultPrecision = clampPrecision(decimalPlaces);
+	}
+
+	/** Registers an optional listener notified when the shared system ResultsTable is replaced. */
+	public static void setSystemTableListener(SystemTableListener listener) {
+		systemTableListener = listener;
+	}
+
+	/** Returns true if the shared system ResultsTable has unsaved measurements. */
+	public static boolean hasUnsavedMeasurements() {
+		return unsavedMeasurements;
+	}
+
+	/** Marks whether the shared system ResultsTable has unsaved measurements. */
+	public static void setUnsavedMeasurements(boolean unsaved) {
+		unsavedMeasurements = unsaved;
+	}
+
 	/** Returns the ResultsTable used by the Measure command. This
 		table must be displayed in the "Results" window. */
-	public static ResultsTable getResultsTable() {
-		return Analyzer.getResultsTable();
+	public static synchronized ResultsTable getResultsTable() {
+		if (systemRT==null) {
+			systemRT = new ResultsTable();
+			systemRT.showRowNumbers(true);
+			systemRT.setIsResultsTable(true);
+		}
+		return systemRT;
+	}
+
+	/** Replaces the shared system ResultsTable. Passing null creates a fresh table. */
+	public static synchronized ResultsTable setSystemResultsTable(ResultsTable rt) {
+		TextPanel tp = IJ.isResultsWindow()?IJ.getTextPanel():null;
+		if (tp!=null)
+			tp.clear();
+		if (rt==null) {
+			rt = new ResultsTable();
+			rt.showRowNumbers(true);
+		}
+		rt.setIsResultsTable(true);
+		systemRT = rt;
+		unsavedMeasurements = false;
+		SystemTableListener listener = systemTableListener;
+		if (listener!=null)
+			listener.onSystemTableChanged(rt);
+		return rt;
+	}
+
+	private boolean isSystemResultsTable() {
+		return systemRT!=null && this==systemRT;
 	}
 		
 	/** Returns the ResultsTable with the specified title, or null if it does not exist, */
@@ -885,7 +957,7 @@ public class ResultsTable implements Cloneable {
 	}
 
 	public void showRowNumbers(boolean showNumbers) {
-		if (!showNumbers && this==Analyzer.getResultsTable()) {
+		if (!showNumbers && isSystemResultsTable()) {
 			IJ.beep();
 			IJ.showStatus("Standard \"Results\" table always has row numbers");
 			return;
@@ -1068,7 +1140,7 @@ public class ResultsTable implements Cloneable {
 		if (windowTitle==null)
 			windowTitle = "Results";
 		title = windowTitle;
-		if (!windowTitle.equals("Results") && this==Analyzer.getResultsTable())
+		if (!windowTitle.equals("Results") && isSystemResultsTable())
 			IJ.log("ResultsTable.show(): the system ResultTable should only be displayed in the \"Results\" window.");
 		if (windowTitle.equals("Results")) {
 			if(!showRowNumbersSet)
@@ -1090,10 +1162,10 @@ public class ResultsTable implements Cloneable {
 				return;
 			}
 			IJ.setColumnHeadings(tableHeadings);
-			if (this!=Analyzer.getResultsTable())
-				Analyzer.setResultsTable(this);
+			if (!isSystemResultsTable())
+				setSystemResultsTable(this);
 			if (size()>0)
-				Analyzer.setUnsavedMeasurements(true);
+				setUnsavedMeasurements(true);
 		} else {
 			Frame frame = WindowManager.getFrame(windowTitle);
 			TextWindow win;
@@ -1135,10 +1207,7 @@ public class ResultsTable implements Cloneable {
 	public void update(int measurements, ImagePlus imp, Roi roi) {
 		if (roi==null && imp!=null) roi = imp.getRoi();
 		ResultsTable rt2 = new ResultsTable();
-		Analyzer analyzer = new Analyzer(imp, measurements, rt2);
-		ImageProcessor ip = new ByteProcessor(1, 1);
-		ImageStatistics stats = new ByteStatistics(ip, measurements, null);
-		analyzer.saveResults(stats, roi);
+		populateMeasurementColumns(rt2, measurements, imp, roi);
 		//IJ.log(rt2.getColumnHeadings());
 		int last = rt2.getLastColumn();
 		//IJ.log("update1: "+last+"  "+getMaxColumns());
@@ -1169,6 +1238,125 @@ public class ResultsTable implements Cloneable {
 			rowLabelHeading = "Label";
 		}
 		if (size()>0) show("Results");
+	}
+
+	private static void populateMeasurementColumns(ResultsTable rt2, int measurements, ImagePlus imp, Roi roi) {
+		rt2.setDefaultHeadings();
+		rt2.incrementCounter();
+		if ((measurements&Measurements.LABELS)!=0)
+			rt2.addLabel("Label", "");
+		if ((measurements&Measurements.AREA)!=0) rt2.addValue(AREA, 0.0);
+		if ((measurements&Measurements.MEAN)!=0) rt2.addValue(MEAN, 0.0);
+		if ((measurements&Measurements.STD_DEV)!=0) rt2.addValue(STD_DEV, 0.0);
+		if ((measurements&Measurements.MODE)!=0) rt2.addValue(MODE, 0.0);
+		if ((measurements&Measurements.MIN_MAX)!=0) {
+			rt2.addValue(MIN, 0.0);
+			rt2.addValue(MAX, 0.0);
+		}
+		if ((measurements&Measurements.CENTROID)!=0) {
+			rt2.addValue(X_CENTROID, 0.0);
+			rt2.addValue(Y_CENTROID, 0.0);
+		}
+		if ((measurements&Measurements.CENTER_OF_MASS)!=0) {
+			rt2.addValue(X_CENTER_OF_MASS, 0.0);
+			rt2.addValue(Y_CENTER_OF_MASS, 0.0);
+		}
+		if ((measurements&Measurements.PERIMETER)!=0)
+			rt2.addValue(PERIMETER, 0.0);
+		if ((measurements&Measurements.SHAPE_DESCRIPTORS)!=0) {
+			rt2.addValue(CIRCULARITY, 0.0);
+			rt2.addValue(ASPECT_RATIO, 0.0);
+			rt2.addValue(ROUNDNESS, 0.0);
+			rt2.addValue(SOLIDITY, 0.0);
+		}
+		if ((measurements&Measurements.RECT)!=0) {
+			rt2.addValue(ROI_X, 0.0);
+			rt2.addValue(ROI_Y, 0.0);
+			rt2.addValue(ROI_WIDTH, 0.0);
+			rt2.addValue(ROI_HEIGHT, 0.0);
+		}
+		if ((measurements&Measurements.ELLIPSE)!=0) {
+			rt2.addValue(MAJOR, 0.0);
+			rt2.addValue(MINOR, 0.0);
+			rt2.addValue(ANGLE, 0.0);
+		}
+		if ((measurements&Measurements.FERET)!=0) {
+			rt2.addValue(FERET, 0.0);
+			rt2.addValue(FERET_X, 0.0);
+			rt2.addValue(FERET_Y, 0.0);
+			rt2.addValue(FERET_ANGLE, 0.0);
+			rt2.addValue(MIN_FERET, 0.0);
+		}
+		if ((measurements&Measurements.INTEGRATED_DENSITY)!=0) {
+			rt2.addValue(INTEGRATED_DENSITY, 0.0);
+			rt2.addValue(RAW_INTEGRATED_DENSITY, 0.0);
+		}
+		if ((measurements&Measurements.MEDIAN)!=0) rt2.addValue(MEDIAN, 0.0);
+		if ((measurements&Measurements.SKEWNESS)!=0) rt2.addValue(SKEWNESS, 0.0);
+		if ((measurements&Measurements.KURTOSIS)!=0) rt2.addValue(KURTOSIS, 0.0);
+		if ((measurements&Measurements.AREA_FRACTION)!=0) rt2.addValue(AREA_FRACTION, 0.0);
+		if ((measurements&Measurements.STACK_POSITION)!=0) {
+			if (imp!=null && (imp.isHyperStack()||imp.isComposite())) {
+				if (imp.getNChannels()>1) rt2.addValue("Ch", 0.0);
+				if (imp.getNSlices()>1) rt2.addValue("Slice", 0.0);
+				if (imp.getNFrames()>1) rt2.addValue("Frame", 0.0);
+			} else
+				rt2.addValue("Slice", 0.0);
+		}
+		if (roi!=null) {
+			if (roi.getType()==Roi.ANGLE) {
+				rt2.addValue("Angle", 0.0);
+			} else if (roi.isLine()) {
+				rt2.addValue("Length", 0.0);
+				if (roi.getType()==Roi.LINE)
+					rt2.addValue("Angle", 0.0);
+			} else if (roi instanceof PointRoi) {
+				populatePointColumns(rt2, measurements, imp, (PointRoi)roi);
+			}
+		}
+		if ((measurements&Measurements.LIMIT)!=0 && imp!=null && imp.getBitDepth()!=24) {
+			rt2.addValue(MIN_THRESHOLD, 0.0);
+			rt2.addValue(MAX_THRESHOLD, 0.0);
+		}
+		if (roi instanceof RotatedRectRoi) {
+			rt2.addValue("RRLength", 0.0);
+			rt2.addValue("RRWidth", 0.0);
+		}
+		int group = roi!=null?roi.getGroup():0;
+		if (group>0) {
+			rt2.addValue("Group", group);
+			String name = Roi.getGroupName(group);
+			if (name!=null)
+				rt2.addValue("GroupName", name);
+		}
+	}
+
+	private static void populatePointColumns(ResultsTable rt2, int measurements, ImagePlus imp, PointRoi roi) {
+		if (imp==null) {
+			rt2.addValue("X", 0.0);
+			rt2.addValue("Y", 0.0);
+			return;
+		}
+		if ((measurements&Measurements.AREA)!=0)
+			rt2.addValue(AREA, 0.0);
+		rt2.addValue("X", 0.0);
+		rt2.addValue("Y", 0.0);
+		if (imp.isHyperStack() || imp.isComposite()) {
+			if (imp.getNChannels()>1) rt2.addValue("Ch", 0.0);
+			if (imp.getNSlices()>1) rt2.addValue("Slice", 0.0);
+			if (imp.getNFrames()>1) rt2.addValue("Frame", 0.0);
+		} else if (imp.getStackSize()>1) {
+			rt2.addValue("Slice", 0.0);
+		}
+		int[] info = roi.getCounterInfo();
+		if (info!=null) {
+			rt2.addValue("Counter", info[0]);
+			rt2.addValue("Count", info[1]);
+		}
+		if (imp.getProperty("FHT")!=null) {
+			rt2.addValue("R", 0.0);
+			rt2.addValue("Theta", 0.0);
+		}
 	}
 	
 	int getMaxColumns() {
@@ -1574,7 +1762,7 @@ public class ResultsTable implements Cloneable {
 	}
 	
 	public String getTitle() {
-		if (title==null && this==Analyzer.getResultsTable())
+		if (title==null && isSystemResultsTable())
 			title = "Results";
 		return title;
 	}
@@ -1598,7 +1786,7 @@ public class ResultsTable implements Cloneable {
 		if (!(frame instanceof TextWindow))
 			return false ;
 		ResultsTable rt = ((TextWindow)frame).getResultsTable();
-		if (rt==null || rt!=Analyzer.getResultsTable())
+		if (rt==null || !rt.isSystemResultsTable())
 			return false ;
 		double n = Tools.parseDouble(name);
 		if (Double.isNaN(n))

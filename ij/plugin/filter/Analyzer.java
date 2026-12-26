@@ -35,13 +35,11 @@ public class Analyzer implements PlugInFilter, Measurements {
 	private static final String MARK_WIDTH = "mark.width";
 	private static final String PRECISION = "precision";
 	//private static int counter;
-	private static boolean unsavedMeasurements;
 	public static Color darkBlue = new Color(0,0,160);
 	private static int systemMeasurements = Prefs.getInt(MEASUREMENTS,AREA+MEAN+MIN_MAX);
 	public static int markWidth;
-	public static int precision = Prefs.getInt(PRECISION,3);
+	public static int precision = ResultsTable.getDefaultPrecision();
 	private static float[] umeans = new float[MAX_STANDARDS];
-	private static ResultsTable systemRT;
 	private static int redirectTarget;
 	private static String redirectTitle = "";
 	private static ImagePlus redirectImage; // non-displayed images
@@ -51,15 +49,22 @@ public class Analyzer implements PlugInFilter, Measurements {
 	private static boolean showAngle = true;
 	
 	static {
-		systemRT = new ResultsTable();
-		systemRT.showRowNumbers(true);
+		ResultsTable.setSystemTableListener(new ResultsTable.SystemTableListener() {
+			public void onSystemTableChanged(ResultsTable rt) {
+				int prec = getPrecision();
+				rt.setPrecision((systemMeasurements&SCIENTIFIC_NOTATION)!=0?-prec:prec);
+				rt.setNaNEmptyCells((systemMeasurements&NaN_EMPTY_CELLS)!=0);
+				umeans = null;
+			}
+		});
 	}
 	
 	public Analyzer() {
-		rt = systemRT;
+		rt = ResultsTable.getResultsTable();
 		rt.setIsResultsTable(true);
 		rt.showRowNumbers(true);
-		rt.setPrecision((systemMeasurements&SCIENTIFIC_NOTATION)!=0?-precision:precision);
+		int prec = getPrecision();
+		rt.setPrecision((systemMeasurements&SCIENTIFIC_NOTATION)!=0?-prec:prec);
 		rt.setNaNEmptyCells((systemMeasurements&NaN_EMPTY_CELLS)!=0);
 		measurements = systemMeasurements;
 	}
@@ -83,7 +88,8 @@ public class Analyzer implements PlugInFilter, Measurements {
 		this.measurements = measurements;
 		if (rt==null)
 			rt = new ResultsTable();
-		rt.setPrecision((systemMeasurements&SCIENTIFIC_NOTATION)!=0?-precision:precision);
+		int prec = getPrecision();
+		rt.setPrecision((systemMeasurements&SCIENTIFIC_NOTATION)!=0?-prec:prec);
 		rt.setNaNEmptyCells((systemMeasurements&NaN_EMPTY_CELLS)!=0);
 		this.rt = rt;
 	}
@@ -100,7 +106,7 @@ public class Analyzer implements PlugInFilter, Measurements {
 			return DONE;
 		} else if (arg.equals("clear")) {
 			if (IJ.macroRunning())
-				unsavedMeasurements = false;
+				ResultsTable.setUnsavedMeasurements(false);
 			resetCounter();
 			return DONE;
 		} else
@@ -205,7 +211,7 @@ public class Analyzer implements PlugInFilter, Measurements {
 		gd.setInsets(15, 0, 0);
         gd.addChoice("Redirect to:", titles, target);
 		gd.setInsets(5, 0, 0);
-		gd.addNumericField("Decimal places (0-9):", precision, 0, 2, "");
+		gd.addNumericField("Decimal places (0-9):", getPrecision(), 0, 2, "");
 		gd.addHelp(IJ.URL2+"/docs/menus/analyze.html#set");
 		gd.showDialog();
 		if (gd.wasCanceled())
@@ -222,9 +228,10 @@ public class Analyzer implements PlugInFilter, Measurements {
 		if (prec<0) prec = 0;
 		if (prec>9) prec = 9;
 		boolean notationChanged = (oldMeasurements&SCIENTIFIC_NOTATION)!=(systemMeasurements&SCIENTIFIC_NOTATION);
-		if (prec!=precision || notationChanged) {
-			precision = prec;
-			rt.setPrecision((systemMeasurements&SCIENTIFIC_NOTATION)!=0?-precision:precision);
+		if (prec!=getPrecision() || notationChanged) {
+			setPrecision(prec);
+			int currentPrecision = getPrecision();
+			rt.setPrecision((systemMeasurements&SCIENTIFIC_NOTATION)!=0?-currentPrecision:currentPrecision);
 			if (rt.size()>0)
 				rt.show("Results");
 		}
@@ -246,12 +253,13 @@ public class Analyzer implements PlugInFilter, Measurements {
 		if (rt!=null && rt.size()>1 && !IJ.isResultsWindow() && IJ.getInstance()!=null)
 			rt.reset();
 		if ((oldMeasurements&(~SCIENTIFIC_NOTATION))!=(systemMeasurements&(~SCIENTIFIC_NOTATION))&&IJ.isResultsWindow()) {
-				rt.setPrecision((systemMeasurements&SCIENTIFIC_NOTATION)!=0?-precision:precision);
+				int prec = getPrecision();
+				rt.setPrecision((systemMeasurements&SCIENTIFIC_NOTATION)!=0?-prec:prec);
 				clearSummary();
 				rt.update(systemMeasurements, imp, null);
 		}
 		if ((systemMeasurements&LABELS)==0)
-			systemRT.disableRowLabels();
+			ResultsTable.getResultsTable().disableRowLabels();
 	}
 	
 	/** Measures the image or selection and adds the results to the default results table. */
@@ -420,7 +428,7 @@ public class Analyzer implements PlugInFilter, Measurements {
 				}
 			}
 			saveResults(stats, point);
-			if (rt==systemRT)
+			if (rt==ResultsTable.getResultsTable())
 				displayResults();
 		}
 	}
@@ -588,10 +596,11 @@ public class Analyzer implements PlugInFilter, Measurements {
 				rt.addValue(ResultsTable.ROUNDNESS, isArea?4.0*stats.area/(Math.PI*stats.major*stats.major):0.0);
 				rt.addValue(ResultsTable.SOLIDITY, isArea?stats.pixelCount/convexArea:Double.NaN);
 				if (rt.size()==1) {
-					rt.setDecimalPlaces(ResultsTable.CIRCULARITY, precision);
-					rt.setDecimalPlaces(ResultsTable.ASPECT_RATIO, precision);
-					rt.setDecimalPlaces(ResultsTable.ROUNDNESS, precision);
-					rt.setDecimalPlaces(ResultsTable.SOLIDITY, precision);
+					int prec = getPrecision();
+					rt.setDecimalPlaces(ResultsTable.CIRCULARITY, prec);
+					rt.setDecimalPlaces(ResultsTable.ASPECT_RATIO, prec);
+					rt.setDecimalPlaces(ResultsTable.ROUNDNESS, prec);
+					rt.setDecimalPlaces(ResultsTable.SOLIDITY, prec);
 				}
 				//rt.addValue(ResultsTable.CONVEXITY, getConvexPerimeter(roi, ch)/perimeter);
 			}
@@ -681,7 +690,7 @@ public class Analyzer implements PlugInFilter, Measurements {
 				if (index<0 || !rt.columnExists(index)) update=true;
 				rt.addValue("Slice", imp!=null?imp.getCurrentSlice():1.0);
 			}
-			if (update && rt==systemRT && IJ.isResultsWindow())
+			if (update && rt==ResultsTable.getResultsTable() && IJ.isResultsWindow())
 				rt.update(measurements, imp, roi);
 		}
 		if (roi!=null) {
@@ -875,14 +884,14 @@ public class Analyzer implements PlugInFilter, Measurements {
 		if (Math.round(n)==n)
 			s = ResultsTable.d2s(n,0);
 		else
-			s = ResultsTable.d2s(n,precision);
+			s = ResultsTable.d2s(n,getPrecision());
 		return s+"\t";
 	}
 		
 	void incrementCounter() {
-		if (rt==null) rt = systemRT;
+		if (rt==null) rt = ResultsTable.getResultsTable();
 		rt.incrementCounter();
-		unsavedMeasurements = true;
+		ResultsTable.setUnsavedMeasurements(true);
 	}
 	
 	public void summarize() {
@@ -928,7 +937,7 @@ public class Analyzer implements PlugInFilter, Measurements {
 
 	/** Returns the current measurement count. */
 	public static int getCounter() {
-		return systemRT.size();
+		return ResultsTable.getResultsTable().size();
 	}
 
 	/** Sets the measurement counter to zero. Displays a dialog that
@@ -937,12 +946,13 @@ public class Analyzer implements PlugInFilter, Measurements {
 	*/
 	public synchronized static boolean resetCounter() {
 		TextPanel tp = IJ.isResultsWindow()?IJ.getTextPanel():null;
-		int counter = systemRT.size();
+		ResultsTable sysRT = ResultsTable.getResultsTable();
+		int counter = sysRT.size();
 		int lineCount = tp!=null?IJ.getTextPanel().getLineCount():0;
 		ImageJ ij = IJ.getInstance();
 		boolean macro = (IJ.macroRunning()&&!switchingModes) || Interpreter.isBatchMode();
 		switchingModes = false;
-		if (counter>0 && lineCount>0 && unsavedMeasurements && !macro && ij!=null && !ij.quitting()) {
+		if (counter>0 && lineCount>0 && ResultsTable.hasUnsavedMeasurements() && !macro && ij!=null && !ij.quitting()) {
 			YesNoCancelDialog d = new YesNoCancelDialog(ij, "ImageJ", "Save "+counter+" measurements?");
 			if (d.cancelPressed())
 				return false;
@@ -952,15 +962,15 @@ public class Analyzer implements PlugInFilter, Measurements {
 			}
 		}
 		umeans = null;
-		systemRT.reset();
+		sysRT.reset();
 		RoiManager.resetMultiMeasureResults();
-		unsavedMeasurements = false;
+		ResultsTable.setUnsavedMeasurements(false);
 		if (tp!=null) tp.clear();
 		return true;
 	}
 	
 	public static void setUnsavedMeasurements(boolean b) {
-		unsavedMeasurements = b;
+		ResultsTable.setUnsavedMeasurements(b);
 	}
 	
 	// Returns the measurement options defined in the Set Measurements dialog. */
@@ -987,7 +997,7 @@ public class Analyzer implements PlugInFilter, Measurements {
 	public static void savePreferences(Properties prefs) {
 		prefs.put(MEASUREMENTS, Integer.toString(systemMeasurements));
 		//prefs.put(MARK_WIDTH, Integer.toString(markWidth));
-		prefs.put(PRECISION, Integer.toString(precision));	}
+		prefs.put(PRECISION, Integer.toString(getPrecision()));	}
 
 	/** Returns an array containing the first 20 uncalibrated means. */
 	public static float[] getUMeans() {
@@ -997,19 +1007,19 @@ public class Analyzer implements PlugInFilter, Measurements {
 	/** Returns the default results table. This table should only
 		be displayed in a the "Results" window. */
 	public static ResultsTable getResultsTable() {
-		return systemRT;
+		return ResultsTable.getResultsTable();
 	}
 	
 	/** Returns the number of digits displayed to the right of decimal point. */
 	public static int getPrecision() {
+		precision = ResultsTable.getDefaultPrecision();
 		return precision;
 	}
 
 	/** Sets the number of digits displayed to the right of decimal point. */
 	public static void setPrecision(int decimalPlaces) {
-		if (decimalPlaces<0) decimalPlaces = 0;
-		if (decimalPlaces>9) decimalPlaces = 9;
-		precision = decimalPlaces;
+		ResultsTable.setDefaultPrecision(decimalPlaces);
+		precision = ResultsTable.getDefaultPrecision();
 	}
 
 	/** Returns an updated Y coordinate based on
@@ -1030,7 +1040,7 @@ public class Analyzer implements PlugInFilter, Measurements {
 	
 	/** Sets the default headings ("Area", "Mean", etc.). */
 	public static void setDefaultHeadings() {
-		systemRT.setDefaultHeadings();
+		ResultsTable.getResultsTable().setDefaultHeadings();
 	}
 
 	public static void setOption(String option, boolean b) {
@@ -1045,16 +1055,7 @@ public class Analyzer implements PlugInFilter, Measurements {
 	}
 	
 	public static void setResultsTable(ResultsTable rt) {
-		TextPanel tp = IJ.isResultsWindow()?IJ.getTextPanel():null;
-		if (tp!=null)
-			tp.clear();
-		if (rt==null)
-			rt = new ResultsTable();
-		rt.setPrecision((systemMeasurements&SCIENTIFIC_NOTATION)!=0?-precision:precision);
-		rt.setNaNEmptyCells((systemMeasurements&NaN_EMPTY_CELLS)!=0);
-		systemRT = rt;
-		umeans = null;
-		unsavedMeasurements = false;
+		ResultsTable.setSystemResultsTable(rt);
 	}
 	
 	public static void drawLabels(boolean b) {
