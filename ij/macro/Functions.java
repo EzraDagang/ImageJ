@@ -1525,14 +1525,7 @@ public class Functions implements MacroConstants, Measurements {
 			s2 = getLastString();
 		if (s1==null)
 			return null;
-		String[] strings = null;
-		if (s1.length()>0 && s2!=null && (s2.equals(",")||s2.equals(";")))
-			strings = s1.split(s2,-1);
-		else if (s1.length()>0 && s2!=null && s2.length()>=3 && s2.startsWith("(")&&s2.endsWith(")")) {
-			s2 = s2.substring(1,s2.length()-1);
-			strings = s1.split(s2,-1);
-		} else
-			strings = (s2==null||s2.equals(""))?Tools.split(s1):Tools.split(s1, s2);
+		String[] strings = StringFunctions.split(s1, s2);
     	Variable[] array = new Variable[strings.length];
     	for (int i=0; i<strings.length; i++)
     		array[i] = new Variable(0, 0.0, strings[i]);
@@ -2773,11 +2766,12 @@ public class Functions implements MacroConstants, Measurements {
 			index2 = (int)getLastArg();
 		else
 			interp.getRightParen();
-		if (index1>index2)
-			interp.error("beginIndex>endIndex");
-		checkIndex(index1, 0, s.length());
-		checkIndex(index2, 0, s.length());
-		return s.substring(index1, index2);
+		try {
+			return StringFunctions.substring(s, index1, index2);
+		} catch (StringIndexOutOfBoundsException e) {
+			interp.error(e.getMessage());
+			throw e;
+		}
 	}
 
 	private String getStringFunctionArg(String s) {
@@ -2792,25 +2786,26 @@ public class Functions implements MacroConstants, Measurements {
 	int indexOf(String s1) {
 		s1 = getStringFunctionArg(s1);
 		String s2 = getString();
-		int fromIndex = 0;
-		if (interp.nextToken()==',') {
-			fromIndex = (int)getLastArg();
-			checkIndex(fromIndex, 0, s1.length()-1);
-		} else
+		if (interp.nextToken()!=',') {
 			interp.getRightParen();
-		if (fromIndex==0)
-			return s1.indexOf(s2);
-		else
-			return s1.indexOf(s2, fromIndex);
+			return StringFunctions.indexOf(s1, s2);
+		}
+		int fromIndex = (int)getLastArg();
+		try {
+			return StringFunctions.indexOf(s1, s2, fromIndex);
+		} catch (StringIndexOutOfBoundsException e) {
+			interp.error(e.getMessage());
+			return s1.indexOf(s2, fromIndex); // only reached if errors are being ignored
+		}
 	}
 
 	int startsWithEndsWith(int type) {
 		String s1 = getFirstString();
 		String s2 = getLastString();
 		if (type==STARTS_WITH)
-			return s1.startsWith(s2)?1:0;
+			return StringFunctions.startsWith(s1, s2)?1:0;
 		else
-			return s1.endsWith(s2)?1:0;
+			return StringFunctions.endsWith(s1, s2)?1:0;
 	}
 
 	double isActive() {
@@ -3912,23 +3907,11 @@ public class Functions implements MacroConstants, Measurements {
 		s1 = getStringFunctionArg(s1);
 		String s2 = getString();
 		String s3 = getLastString();
-		if (s2.length()==1) {
-			StringBuilder sb = new StringBuilder(s1.length());
-			for (int i=0; i<s1.length(); i++) {
-				char c = s1.charAt(i);
-				if (c==s2.charAt(0))
-					sb.append(s3);
-				else
-					sb.append(c);
-			}
-			return sb.toString();
-		} else {
-			try {
-				return s1.replaceAll(s2, s3);
-			} catch (Exception e) {
-				interp.error(""+e);
-				return null;
-			}
+		try {
+			return StringFunctions.replace(s1, s2, s3);
+		} catch (Exception e) {
+			interp.error(""+e);
+			return null;
 		}
 	}
 
@@ -5667,7 +5650,7 @@ public class Functions implements MacroConstants, Measurements {
 		String regex = getString();
 		interp.getRightParen();
 		try {
-			return str.matches(regex)?1.0:0.0;
+			return StringFunctions.matches(str, regex)?1.0:0.0;
 		} catch (Exception e) {
 			interp.error(""+e);
 			return 0.0;
@@ -6678,8 +6661,12 @@ public class Functions implements MacroConstants, Measurements {
 	double charCodeAt() {
 		String str = getFirstString();
 		int index = (int)getLastArg();
-		checkIndex(index, 0, str.length()-1);
-		return str.charAt(index);
+		try {
+			return StringFunctions.charCodeAt(str, index);
+		} catch (StringIndexOutOfBoundsException e) {
+			interp.error(e.getMessage());
+			throw e;
+		}
 	}
 
 	void doWand() {
