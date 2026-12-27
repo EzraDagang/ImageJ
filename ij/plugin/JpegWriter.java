@@ -126,8 +126,8 @@ public class JpegWriter implements PlugIn {
 			writer.dispose();
 			if (replacing) {
 				File f2 = new File(originalPath);
-				boolean ok = f2.delete();
-				if (ok) f.renameTo(f2);
+				if (!f2.delete() || !f.renameTo(f2))
+					throw new IOException("Unable to replace \""+originalPath+"\"");
 			}
 		} catch (Exception e) {
 			error = ""+e;

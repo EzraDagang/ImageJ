@@ -7,7 +7,9 @@ import ij.process.*;
 import ij.measure.Calibration;
 import ij.plugin.filter.Analyzer;
 import ij.plugin.frame.Recorder;
+import ij.plugin.GifWriter;
 import ij.plugin.JpegWriter;
+import ij.plugin.PNG_Writer;
 import ij.plugin.Orthogonal_Views;
 import ij.gui.*;
 import ij.measure.Measurements;
@@ -357,7 +359,9 @@ public class FileSaver {
 	/** Save the image in Gif format using the specified path. Returns
 		false if the image is not 8-bits or there is an I/O error. */
 	public boolean saveAsGif(String path) {
-		IJ.runPlugIn(imp, "ij.plugin.GifWriter", path);
+		String err = GifWriter.save(imp, path);
+		if (err!=null)
+			return false;
 		updateImp(fi, FileInfo.GIF_OR_JPG);
 		return true;
 	}
@@ -387,7 +391,9 @@ public class FileSaver {
 	*/
 	public boolean saveAsJpeg(String path) {
 		String err = JpegWriter.save(imp, path, jpegQuality);
-		if (err==null && !(imp.getType()==ImagePlus.GRAY16 || imp.getType()==ImagePlus.GRAY32))
+		if (err!=null)
+			return false;
+		if (!(imp.getType()==ImagePlus.GRAY16 || imp.getType()==ImagePlus.GRAY32))
 			updateImp(fi, FileInfo.GIF_OR_JPG);
 		return true;
 	}
@@ -444,7 +450,9 @@ public class FileSaver {
 
 	/** Save the image in PNG format using the specified path. */
 	public boolean saveAsPng(String path) {
-		IJ.runPlugIn(imp, "ij.plugin.PNG_Writer", path);
+		String err = PNG_Writer.save(imp, path);
+		if (err!=null)
+			return false;
 		updateImp(fi, FileInfo.IMAGEIO);
 		return true;
 	}

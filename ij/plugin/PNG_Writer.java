@@ -32,8 +32,16 @@ public class PNG_Writer implements PlugIn {
             String dir = sd.getDirectory();
             path = dir + name;
         }
+        save(imp, path);
+        IJ.showStatus("");
+    }
+
+	/** Saves the specified image in PNG format. Returns null if there is no
+		error, otherwise displays an error message and returns it. */
+	public static String save(ImagePlus imp, String path) {
         try {
-            writeImage(imp, path, Prefs.getTransparentIndex());
+            new PNG_Writer().writeImage(imp, path, Prefs.getTransparentIndex());
+            return null;
         } catch (Exception e) {
             String msg = e.getMessage();
             if (msg==null || msg.equals(""))
@@ -43,8 +51,8 @@ public class PNG_Writer implements PlugIn {
             	msg = "Incorrect file path:";
             msg += "\n \n"+path;
             IJ.error("PNG Writer", msg);
+            return msg;
         }
-        IJ.showStatus("");
     }
 
 	public void writeImage(ImagePlus imp, String path, int transparentIndex) throws Exception {

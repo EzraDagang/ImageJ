@@ -75,7 +75,11 @@ public class GifWriter implements PlugIn {
 			ge.transparent = true;
 			ge.transIndex = transparentIndex;
 		}
-		ge.start(path);
+		if (!ge.start(path)) {
+			error = "Unable to create file: \""+path+"\"";
+			IJ.error("GIF Writer", error);
+			return;
+		}
 		ImagePlus tmp = new ImagePlus();
 		for (int i=1; i<=nSlices; i++) {
 			IJ.showStatus("writing: "+i+"/"+nSlices);
@@ -92,7 +96,8 @@ public class GifWriter implements PlugIn {
 				}
 			}			
 			try {
-				ge.addFrame(tmp);
+				if (!ge.addFrame(tmp))
+					throw new IOException("Unable to write frame "+i);
 			} catch(Exception e)  {
 				error = ""+e;
 				if (showErrors) {
@@ -101,7 +106,10 @@ public class GifWriter implements PlugIn {
 				}
 			}
 		}	
-		ge.finish();
+		if (!ge.finish() && error==null) {
+			error = "Unable to finish writing: \""+path+"\"";
+			IJ.error("GIF Writer", error);
+		}
 		IJ.showStatus("");
 		IJ.showProgress(1.0);
 	}
