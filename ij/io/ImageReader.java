@@ -37,12 +37,17 @@ public class ImageReader {
 	    height = fi.height;
 	    skipCount = fi.getOffset();
 	}
-	
+	private void validateDimensions(int w, int h) {
+                if (w <= 0 || h <= 0)
+                        throw new IllegalArgumentException(
+                                "Invalid image dimensions: width=" + w + ", height=" + h);
+        }
 	void eofError() {
 		eofErrorCount++;
 	}
 	
 	byte[] read8bitImage(InputStream in) throws IOException {
+		validateDimensions(width, height);
 		if (fi.compression>FileInfo.COMPRESSION_NONE)
 			return readCompressed8bitImage(in);
 		byte[] pixels = new byte[nPixels];
@@ -63,6 +68,7 @@ public class ImageReader {
 	}
 	
 	byte[] readCompressed8bitImage(InputStream in) throws IOException {
+		validateDimensions(width, height);
 		byte[] pixels = new byte[nPixels];
 		int current = 0;
 		byte last = 0;
@@ -83,11 +89,11 @@ public class ImageReader {
 			}
 			byteArray = uncompress(byteArray);
 			int length = byteArray.length;
-			length = length - (length%fi.width);
+			length = length - (length%width);
 			if (fi.compression==FileInfo.LZW_WITH_DIFFERENCING||fi.compression==FileInfo.ZIP_WITH_DIFFERENCING) {
 				for (int b=0; b<length; b++) {
 					byteArray[b] += last;
-					last = b % fi.width == fi.width - 1 ? 0 : byteArray[b];
+					last = b % width == width - 1 ? 0 : byteArray[b];
 				}
 			}
 			if (current+length>pixels.length)
@@ -149,6 +155,7 @@ public class ImageReader {
 	}
 	
 	short[] readCompressed16bitImage(InputStream in) throws IOException {
+		validateDimensions(width, height);
 		if (IJ.debugMode) IJ.log("ImageReader.read16bit, offset="+fi.stripOffsets[0]);
 		short[] pixels = new short[nPixels];
 		int base = 0;
@@ -171,7 +178,7 @@ public class ImageReader {
 			}
 			byteArray = uncompress(byteArray);
 			int pixelsRead = byteArray.length/bytesPerPixel;
-			pixelsRead = pixelsRead - (pixelsRead%fi.width);
+			pixelsRead = pixelsRead - (pixelsRead%width);
 			int pmax = base+pixelsRead;
 			if (pmax > nPixels) pmax = nPixels;
 			if (fi.intelByteOrder) {
@@ -184,7 +191,7 @@ public class ImageReader {
 			if (fi.compression==FileInfo.LZW_WITH_DIFFERENCING||fi.compression==FileInfo.ZIP_WITH_DIFFERENCING) {
 				for (int b=base; b<pmax; b++) {
 					pixels[b] += last;
-					last = b % fi.width == fi.width - 1 ? 0 : pixels[b];
+					last = b % width == width - 1 ? 0 : pixels[b];
 				}
 			}
 			base += pixelsRead;
@@ -258,6 +265,7 @@ public class ImageReader {
 	}
 	
 	float[] readCompressed32bitImage(InputStream in) throws IOException {
+		validateDimensions(width, height);
 		float[] pixels = new float[nPixels];
 		int base = 0;
 		float last = 0;
@@ -278,7 +286,7 @@ public class ImageReader {
 			}
 			byteArray = uncompress(byteArray);
 			int pixelsRead = byteArray.length/bytesPerPixel;
-			pixelsRead = pixelsRead - (pixelsRead%fi.width);
+			pixelsRead = pixelsRead - (pixelsRead%width);
 			int pmax = base+pixelsRead;
 			if (pmax > nPixels) pmax = nPixels;
 			int tmp;
@@ -306,7 +314,7 @@ public class ImageReader {
 			if (fi.compression==FileInfo.LZW_WITH_DIFFERENCING||fi.compression==FileInfo.ZIP_WITH_DIFFERENCING) {
 				for (int b=base; b<pmax; b++) {
 					pixels[b] += last;
-					last = b % fi.width == fi.width - 1 ? 0 : pixels[b];
+					last = b % width == width - 1 ? 0 : pixels[b];
 				}
 			}
 			base += pixelsRead;
@@ -463,13 +471,13 @@ public class ImageReader {
 			byteArray = uncompress(byteArray);
 			if (differencing) {
 				for (int b=0; b<byteArray.length; b++) {
-					if (b / bytesPerPixel % fi.width == 0) continue;
+					if (b / bytesPerPixel % width == 0) continue;
 					byteArray[b] += byteArray[b - bytesPerPixel];
 				}
 			}
 			int k = 0;
 			int pixelsRead = byteArray.length/bytesPerPixel;
-			pixelsRead = pixelsRead - (pixelsRead%fi.width);
+			pixelsRead = pixelsRead - (pixelsRead%width);
 			int pmax = base+pixelsRead;
 			if (pmax > nPixels) pmax = nPixels;
 			for (int j=base; j<pmax; j++) {
@@ -944,7 +952,7 @@ public class ImageReader {
 	
 	private byte[] uncompress(byte[] input) {
 		if (fi.compression==FileInfo.PACK_BITS)
-			return packBitsUncompress(input, fi.rowsPerStrip*fi.width*fi.getBytesPerPixel());
+			return packBitsUncompress(input, fi.rowsPerStrip*width*bytesPerPixel);
 		else if (fi.compression==FileInfo.LZW || fi.compression==FileInfo.LZW_WITH_DIFFERENCING)
 			return lzwUncompress(input);
 		else if (fi.compression==FileInfo.ZIP || fi.compression==FileInfo.ZIP_WITH_DIFFERENCING)
