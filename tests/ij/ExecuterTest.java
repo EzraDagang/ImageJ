@@ -31,6 +31,8 @@ public class ExecuterTest {
 			assertTrue(className, dispatcher.allowedWithLockedImage(className));
 		assertFalse(dispatcher.allowedWithLockedImage("ij.plugin.Duplicator"));
 		assertFalse(dispatcher.allowedWithLockedImage("plugins.MissingPlugin"));
+		assertFalse(dispatcher.allowedWithLockedImage(null));
+		assertFalse(dispatcher.allowedWithLockedImage(""));
 	}
 
 	@Test

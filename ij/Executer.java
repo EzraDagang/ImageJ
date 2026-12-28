@@ -201,6 +201,8 @@ public class Executer implements Runnable {
 	/** If the foreground image is locked during a filter operation with NonBlockingGenericDialog,
 	 *  the following plugins are allowed */
 	boolean allowedWithLockedImage(String className) {
+		if (className == null || className.isEmpty())
+			return false;
 		try {
 			ClassLoader loader = IJ.usesPluginClassLoader(className) ? IJ.getClassLoader() : IJ.class.getClassLoader();
 			Class<?> plugin = Class.forName(className, false, loader);
