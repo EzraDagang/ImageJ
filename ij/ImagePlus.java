@@ -79,7 +79,7 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 	private static Component comp;
 	private boolean imageLoaded;
 	private int imageUpdateY, imageUpdateW;
-	private Properties properties;
+	private ImagePropertyStore propertyStore = new ImagePropertyStore();
 	private long startTime;
 	private Calibration calibration;
 	private static Calibration globalCalibration;
@@ -101,7 +101,6 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 	private boolean oneSliceStack;
 	public boolean setIJMenuBar = Prefs.setIJMenuBar;
 	private Plot plot;
-	private Properties imageProperties;
 	private Color borderColor;
 	private boolean temporary;
 	private double defaultMin, defaultMax;
@@ -146,7 +145,7 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
     		else
      			setProcessor(imp.getTitle(), imp.getProcessor());
      		setCalibration(imp.getCalibration());
-     		properties = imp.getProperties();
+     		propertyStore.setTable(imp.getProperties());
      		setFileInfo(imp.getOriginalFileInfo());
      		setDimensions(imp.getNChannels(), imp.getNSlices(), imp.getNFrames());
      		setOverlay(imp.getOverlay());
@@ -730,7 +729,7 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 		setTitle(imp.getTitle());
 		setCalibration(imp.getCalibration());
 		setOverlay(imp.getOverlay());
-		properties = newProperties;
+		propertyStore.setTable(newProperties);
 		if (getProperty(Plot.PROPERTY_KEY)!=null && win instanceof PlotWindow) {
 			Plot plot = (Plot)(getProperty(Plot.PROPERTY_KEY));
 			((PlotWindow)win).setPlot(plot);
@@ -1525,15 +1524,8 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 	public void setProp(String key, String value) {
 		if (key==null)
 			return;
-		if (imageProperties==null)
-			imageProperties = new Properties();
-		if (value==null || value.length()==0)
-			imageProperties.remove(key);
-		else {
-			imageProperties.setProperty(key, value);
-			if (key.equals("CompositeProjection"))
-				Channels.updateChannels();
-		}
+		if (propertyStore.setString(key, value) && key.equals("CompositeProjection"))
+			Channels.updateChannels();
 	}
 	
 	/** Saves a persistent numeric propery. The property is
@@ -1554,14 +1546,12 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 	 * @see #getStringProperty
 	*/
 	public String getProp(String key) {
-		if (imageProperties==null)
+		if (propertyStore.getStringTable()==null)
 			return getStringProperty(key);
-		else {
-			String value = imageProperties.getProperty(key);
-			if (value==null)
-				value = getStringProperty(key);
-			return value;
-		}
+		String value = propertyStore.getString(key);
+		if (value==null)
+			value = getStringProperty(key);
+		return value;
 	}
 	
 	/** Returns the numeric property associated with the specified key
@@ -1570,7 +1560,7 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 	 * @see #getProp
 	*/
 	public double getNumericProp(String key) {
-		if (imageProperties==null)
+		if (propertyStore.getStringTable()==null)
 			return Double.NaN;
 		else
 			return Tools.parseDouble(getProp(key), Double.NaN);
@@ -1578,6 +1568,7 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 
 	/** Used for saving string properties in TIFF header. */
 	public String[] getPropertiesAsArray() {
+		Properties imageProperties = propertyStore.getStringTable();
 		if (imageProperties==null || imageProperties.size()==0)
 			return null;
 		String props[] = new String[imageProperties.size()*2];
@@ -1593,6 +1584,7 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 	
 	/** Returns information displayed by Image/Show Info command. */
 	public String getPropsInfo() {
+		Properties imageProperties = propertyStore.getStringTable();
 		if (imageProperties==null || imageProperties.size()==0)
 			return "0";
 		String info2 = "";
@@ -1615,7 +1607,7 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 	 * @see #setProp(String,String)
 	*/
 	public void setProperties(String[] props) {
-		imageProperties = null;
+		propertyStore.clearStrings();
 		if (props==null)
 			return;
 		//IJ.log("setProperties: "+props.length+" "+getTitle());
@@ -1650,10 +1642,7 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 	 * @see #getInfoProperty
 	*/
 	public Object getProperty(String key) {
-		if (properties==null)
-			return null;
-		else
-			return properties.get(key);
+		return propertyStore.get(key);
 	}
 
 	/** Adds a key-value pair to this image's properties. The key
@@ -1662,17 +1651,12 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 	 * @see #setProp
 	*/
 	public void setProperty(String key, Object value) {
-		if (properties==null)
-			properties = new Properties();
-		if (value==null)
-			properties.remove(key);
-		else
-			properties.put(key, value);
+		propertyStore.set(key, value);
 	}
 
 	/** Returns this image's Properties. May return null. */
 	public Properties getProperties() {
-			return properties;
+		return propertyStore.getTable();
 	}
 	/** Creates a LookUpTable object that corresponds to this image. */
     public LookUpTable createLut() {
@@ -2318,7 +2302,7 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 		if (Prefs.useInvertingLut && getBitDepth()==8 && ip!=null && !ip.isInvertedLut()&& !ip.isColorLut())
 			invertLookupTable();
 		if (getProperty("FHT")!=null) {
-			properties.remove("FHT");
+			propertyStore.set("FHT", null);
 			if (getTitle().startsWith("FFT of "))
 				setTitle(getTitle().substring(7));
 		}
@@ -2503,7 +2487,7 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 		win = null;
 		if (roi!=null) roi.setImage(null);
 		roi = null;
-		properties = null;
+		propertyStore.setTable(null);
 		//calibration = null;
 		overlay = null;
 		flatteningCanvas = null;
@@ -3453,6 +3437,7 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
 		try {
 			ImagePlus copy = (ImagePlus)super.clone();
 			copy.win = null;
+			copy.propertyStore = propertyStore.shallowCopy();
 			return copy;
 		} catch (CloneNotSupportedException e) {
 			return null;
@@ -3527,9 +3512,7 @@ public class ImagePlus implements ImageObserver, Measurements, Cloneable {
     }
     
     public Properties getImageProperties() {
-    	if (imageProperties==null)
-    		imageProperties = new Properties();
-    	return imageProperties;
+    	return propertyStore.getOrCreateStringTable();
     }
     
     public boolean isRGB() {
