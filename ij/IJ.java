@@ -206,7 +206,7 @@ public class IJ {
 			IJ.log("runPlugIn: "+className+argument(arg));
 		// Load using custom classloader if this is a user 
 		// plugin and we are not running as an applet
-		if (!className.startsWith("ij.") && applet==null)
+		if (usesPluginClassLoader(className))
 			return runUserPlugIn(commandName, className, arg, false);
 		Object thePlugIn=null;
 		try {
@@ -230,6 +230,10 @@ public class IJ {
 		return thePlugIn;
 	}
         
+	static boolean usesPluginClassLoader(String className) {
+		return !className.startsWith("ij.") && applet==null;
+	}
+
 	static Object runUserPlugIn(String commandName, String className, String arg, boolean createNewLoader) {
 		if (IJ.debugMode)
 			IJ.log("runUserPlugIn: "+className+", arg="+argument(arg));

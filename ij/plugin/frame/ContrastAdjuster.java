@@ -14,7 +14,7 @@ import ij.measure.*;
 	contrast of the active image. It is multi-threaded to
 	provide a more  responsive user interface. */
 public class ContrastAdjuster extends PlugInDialog implements Runnable,
-	ActionListener, AdjustmentListener, ItemListener {
+	ActionListener, AdjustmentListener, ItemListener, AllowedWithLockedImage {
 
 	public static final String LOC_KEY = "b&c.loc";
 	public static final String[] sixteenBitRanges = {"Automatic", "8-bit (0-255)", "10-bit (0-1023)",

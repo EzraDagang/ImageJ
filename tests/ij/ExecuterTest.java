@@ -4,10 +4,12 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import java.awt.event.KeyEvent;
 
 import org.junit.Test;
+import plugins.LockedImageTestPlugin;
 
 /**
  * Unit tests for {@link Executer}.
@@ -19,6 +21,27 @@ public class ExecuterTest {
 	enum Behavior {RunAsAsked, RunOther, RunNothing}
 
 	Executer ex;
+
+	@Test
+	public void testLockedImageBuiltInPermissions() {
+		Executer dispatcher = new Executer("");
+		String[] eligible = {"ij.plugin.Zoom", "ij.plugin.frame.ContrastAdjuster",
+			"ij.plugin.SimpleCommands", "ij.plugin.WindowOrganizer", "ij.plugin.URLOpener"};
+		for (String className : eligible)
+			assertTrue(className, dispatcher.allowedWithLockedImage(className));
+		assertFalse(dispatcher.allowedWithLockedImage("ij.plugin.Duplicator"));
+		assertFalse(dispatcher.allowedWithLockedImage("plugins.MissingPlugin"));
+		assertFalse(dispatcher.allowedWithLockedImage(null));
+		assertFalse(dispatcher.allowedWithLockedImage(""));
+	}
+
+	@Test
+	public void testLockedImagePluginOptInWithoutInitialization() {
+		Executer dispatcher = new Executer("");
+		assertTrue(dispatcher.allowedWithLockedImage(LockedImageTestPlugin.class.getName()));
+		assertFalse(dispatcher.allowedWithLockedImage(LockedImageTestPlugin.UnmarkedSubclass.class.getName()));
+		assertFalse(LockedImageTestPlugin.Probe.initialized);
+	}
 
 	private class FakeListener implements CommandListener
 	{

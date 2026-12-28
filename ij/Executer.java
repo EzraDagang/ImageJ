@@ -3,6 +3,7 @@ import ij.util.Tools;
 import ij.text.TextWindow;
 import ij.plugin.MacroInstaller;
 import ij.plugin.Duplicator;
+import ij.plugin.AllowedWithLockedImage;
 import ij.plugin.frame.Recorder;
 import ij.plugin.frame.Editor;
 import ij.io.OpenDialog;
@@ -200,11 +201,19 @@ public class Executer implements Runnable {
 	/** If the foreground image is locked during a filter operation with NonBlockingGenericDialog,
 	 *  the following plugins are allowed */
 	boolean allowedWithLockedImage(String className) {
-		return className.equals("ij.plugin.Zoom") ||
-				className.equals("ij.plugin.frame.ContrastAdjuster") ||
-				className.equals("ij.plugin.SimpleCommands") ||  //includes Plugins>Utiltites>Reset (needed to reset a locked image)
-				className.equals("ij.plugin.WindowOrganizer") ||
-				className.equals("ij.plugin.URLOpener");
+		if (className == null || className.isEmpty())
+			return false;
+		try {
+			ClassLoader loader = IJ.usesPluginClassLoader(className) ? IJ.getClassLoader() : IJ.class.getClassLoader();
+			Class<?> plugin = Class.forName(className, false, loader);
+			return Arrays.asList(plugin.getInterfaces()).contains(AllowedWithLockedImage.class);
+		} catch (ClassNotFoundException e) {
+			return false;
+		} catch (LinkageError e) {
+			return false;
+		} catch (SecurityException e) {
+			return false;
+		}
 	}
 
     /** Opens a .lut file from the ImageJ/luts directory and returns 'true' if successful. */

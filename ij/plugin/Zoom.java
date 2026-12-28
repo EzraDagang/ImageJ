@@ -7,7 +7,7 @@ import ij.plugin.frame.Recorder;
 import java.awt.*;
 
 /** This plugin implements the commands in the Image/Zoom submenu. */
-public class Zoom implements PlugIn {
+public class Zoom implements PlugIn, AllowedWithLockedImage {
 
 	public static void toSelection(ImagePlus imp) {
 		Zoom zoom = new Zoom();
