@@ -162,6 +162,14 @@ public class StringFunctionsTest {
 		assertMacroError("java.util.regex.PatternSyntaxException: Unclosed group", "return 'x'+matches('a', '(');");
 	}
 
+	/** If errors are being ignored, the last invalid index is the one reported. */
+	@Test
+	public void testSubstringBothIndicesInvalid() {
+		assertMacroError("Index (9) is outside of the 0-5 range", "return substring('hello', -1, 9);");
+		assertMacroError("Index (7) is outside of the 0-5 range", "return substring('hello', 9, 7);");
+		assertMacroError("Index (9) is outside of the 0-5 range", "s='hello'; t=s.substring(-1, 9); return t;");
+	}
+
 	private void assertMacro(String expected, String macro) {
 		Interpreter interp = new Interpreter();
 		interp.setIgnoreErrors(true); // no error dialogs

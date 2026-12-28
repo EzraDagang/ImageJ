@@ -2769,7 +2769,9 @@ public class Functions implements MacroConstants, Measurements {
 		try {
 			return StringFunctions.substring(s, index1, index2);
 		} catch (StringIndexOutOfBoundsException e) {
-			interp.error(e.getMessage());
+			// The first error stops the macro. If errors are being ignored, the last one is kept.
+			for (String message : StringFunctions.getSubstringErrors(s, index1, index2))
+				interp.error(message);
 			throw e;
 		}
 	}

@@ -1,5 +1,7 @@
 package ij.macro;
 import ij.util.Tools;
+import java.util.ArrayList;
+import java.util.List;
 
 /** String operations used by the macro language. The methods take plain values
 	and have no access to the Interpreter, so they can be tested without running
@@ -13,11 +15,23 @@ class StringFunctions {
 	/** Returns the characters from 'beginIndex' to 'endIndex'-1.
 		@throws StringIndexOutOfBoundsException if the range is not valid */
 	static String substring(String s, int beginIndex, int endIndex) {
-		if (beginIndex>endIndex)
-			throw new StringIndexOutOfBoundsException("beginIndex>endIndex");
-		checkIndex(beginIndex, 0, s.length());
-		checkIndex(endIndex, 0, s.length());
+		List<String> errors = getSubstringErrors(s, beginIndex, endIndex);
+		if (!errors.isEmpty())
+			throw new StringIndexOutOfBoundsException(errors.get(0));
 		return s.substring(beginIndex, endIndex);
+	}
+
+	/** Returns a message for each problem with a substring range, in the order
+		they are checked, or an empty list if the range is valid. */
+	static List<String> getSubstringErrors(String s, int beginIndex, int endIndex) {
+		List<String> errors = new ArrayList<String>();
+		if (beginIndex>endIndex)
+			errors.add("beginIndex>endIndex");
+		if (!isValidIndex(beginIndex, 0, s.length()))
+			errors.add(getIndexError(beginIndex, 0, s.length()));
+		if (!isValidIndex(endIndex, 0, s.length()))
+			errors.add(getIndexError(endIndex, 0, s.length()));
+		return errors;
 	}
 
 	/** Returns the index of the first occurrence of 's2' in 's1', or -1. */
@@ -89,8 +103,16 @@ class StringFunctions {
 	}
 
 	private static void checkIndex(int index, int lower, int upper) {
-		if (index<lower || index>upper)
-			throw new StringIndexOutOfBoundsException("Index ("+index+") is outside of the "+lower+"-"+upper+" range");
+		if (!isValidIndex(index, lower, upper))
+			throw new StringIndexOutOfBoundsException(getIndexError(index, lower, upper));
+	}
+
+	private static boolean isValidIndex(int index, int lower, int upper) {
+		return index>=lower && index<=upper;
+	}
+
+	private static String getIndexError(int index, int lower, int upper) {
+		return "Index ("+index+") is outside of the "+lower+"-"+upper+" range";
 	}
 
 }
