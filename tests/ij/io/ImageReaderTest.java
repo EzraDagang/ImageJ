@@ -504,4 +504,73 @@ public class ImageReaderTest {
 		assertArrayEquals(bytes,bv.toByteArray());
 	}
 
+	@Test
+        public void testUncompressed8BitIgnoresWidthMutationAfterConstruction() throws IOException {
+                FileInfo fi = new FileInfo();
+                fi.fileType = FileInfo.GRAY8;
+                fi.width = 4;
+                fi.height = 2;
+                fi.compression = FileInfo.COMPRESSION_NONE;
+                ImageReader reader = new ImageReader(fi);
+
+                // Mutate FileInfo.width after construction
+                fi.width = 0;
+
+                byte[] expected = new byte[] {10, 20, 30, 40, 50, 60, 70, 80};
+                Object result = reader.readPixels(new ByteArrayInputStream(expected));
+                assertArrayEquals(expected, (byte[]) result);
+        }
+
+        @Test
+        public void testCompressed8BitPackBitsIgnoresWidthMutationAfterConstruction() throws IOException {
+                FileInfo fi = new FileInfo();
+                fi.fileType = FileInfo.GRAY8;
+                fi.width = 4;
+                fi.height = 2;
+                fi.rowsPerStrip = 2;
+                fi.compression = FileInfo.PACK_BITS;
+                // PackBits literal run of 8 bytes: header (8 - 1 = 7) followed by 8 bytes
+                byte[] compressed = new byte[] {7, 1, 2, 3, 4, 5, 6, 7, 8};
+                fi.stripOffsets = new int[] {0};
+                fi.stripLengths = new int[] {compressed.length};
+
+                ImageReader reader = new ImageReader(fi);
+                // Mutate FileInfo.width after construction (would corrupt row length / PackBits buffer or throw / by zero)
+                fi.width = 0;
+
+                Object result = reader.readPixels(new ByteArrayInputStream(compressed));
+                assertArrayEquals(new byte[] {1, 2, 3, 4, 5, 6, 7, 8}, (byte[]) result);
+        }
+
+        @Test
+        public void testReaderReuseAfterMetadataMutation() throws IOException {
+                FileInfo fi = new FileInfo();
+                fi.fileType = FileInfo.GRAY8;
+                fi.width = 3;
+                fi.height = 1;
+                fi.compression = FileInfo.COMPRESSION_NONE;
+
+                ImageReader reader = new ImageReader(fi);
+
+                byte[] first = new byte[] {1, 2, 3};
+                assertArrayEquals(first, (byte[]) reader.readPixels(new ByteArrayInputStream(first)));
+
+                // Mutate metadata between reads; cached dimensions keep decoding consistent
+                fi.width = 99;
+                byte[] second = new byte[] {4, 5, 6};
+                assertArrayEquals(second, (byte[]) reader.readPixels(new ByteArrayInputStream(second)));
+        }
+
+        @Test(expected = IllegalArgumentException.class)
+        public void testInvalidWidthFailsBeforeReadingPixels() throws IOException {
+                FileInfo fi = new FileInfo();
+                fi.fileType = FileInfo.GRAY8;
+                fi.width = 0;
+                fi.height = 2;
+                fi.compression = FileInfo.COMPRESSION_NONE;
+
+                ImageReader reader = new ImageReader(fi);
+                reader.read8bitImage(new ByteArrayInputStream(new byte[] {1, 2, 3, 4}));
+        }
+
 }
